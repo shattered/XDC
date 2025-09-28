@@ -169,7 +169,7 @@ begin
   optimizations and assumptions will break the code.}
   if (word(nextframe)<>0) or (word(prevframe)<>0)
     then fatalerr('frame pointers not normalized');
-  CGARAM:=ptr($b800,0);
+  CGARAM:=ptr($b000,0); { XXX this is MDA memory, breaks on dosbox 0.80 }
 
   {initialize our delta data structure and allow duplicates}
   deltas:=New(PDeltas,Init(1024,32));
@@ -338,36 +338,26 @@ begin
 
   case header2^.widthInPixels of
     640:begin
-      {make sure this is a 640x200 pic with 1-bit pixels}
+      {make sure this is a 640x250 pic with 1-bit pixels}
       if header2^.bitsPerPixel<>1
-        then fatalerr('640x200 bitmap uses '+inttostr(header2^.bitsPerPixel)+'-bit pixels; need 1-bit');
-      if header2^.heightInPixels<>200
-        then fatalerr('640x bitmap has '+inttostr(header2^.heightInPixels)+' lines; need 200');
-      if header2^.rawsize<>16000
+        then fatalerr('640x250 bitmap uses '+inttostr(header2^.bitsPerPixel)+'-bit pixels; need 1-bit');
+      if header2^.heightInPixels<>250
+        then fatalerr('640x bitmap has '+inttostr(header2^.heightInPixels)+' lines; need 250');
+      if header2^.rawsize<>20000
         then fatalerr('Bitmap is too large for CGA; size='+inttostr(header2^.rawsize));
       sl:=pointer(header2);
       inc(word(sl),40); {skip second header}
       move(sl^,lp,4);
       inc(word(sl),header2^.numColors*4); {skip palette N entries in RGBA format}
       destbank0:=nextFrame;
-      destbank1:=nextFrame;
-      destbank1:=addptr(destbank1,8192);
       src_slwidth:=header2^.widthInPixels div (8 div header2^.bitsPerPixel);
       dst_slwidth:=src_slwidth;
-      destbank0:=addptr(destbank0,8000-dst_slwidth);
-      destbank1:=addptr(destbank1,8000-dst_slwidth);
-      for w:=0 to 100-1 do begin
-        move(sl^,destbank1^,dst_slwidth);
-        sl:=addptr(sl,src_slwidth);
-        destbank1:=subptr(destbank1,dst_slwidth);
-
+      destbank0:=addptr(destbank0,(screenbytewidth*screenbyteheight)-dst_slwidth);
+      for w:=0 to screenbyteheight-1 do begin
         move(sl^,destbank0^,dst_slwidth);
         sl:=addptr(sl,src_slwidth);
         destbank0:=subptr(destbank0,dst_slwidth);
       end;
-      {different programs create B&W files differently -- we are assuming
-      palette is 0,0,0 then 255,255,255.  If B&W palette is actually swapped,
-      swap the bits in the buffer:}
       if lp<>0 then asm
         les     di,nextFrame
         mov     cx,screenRAMsize
@@ -381,6 +371,39 @@ begin
         lodsw
         xor     ax,$FFFF
         stosw
+        loop    @loopit
+
+        pop     ds
+      end;
+      if 1<>0 then asm
+        les     di,nextFrame
+        mov     cx,screenRAMsize
+        push    ds
+        push    es
+        pop     ds
+        mov     si,di
+		jmp     @loopit
+	  @swizzle:
+	    db		00h,08h,04h,0ch,02h,0ah,06h,0eh,01h,09h,05h,0dh,03h,0bh,07h,0fh
+
+      @loopit:
+        lodsb
+		mov		bx,ax
+		and		bx,0fh
+		mov		ah,byte ptr [bx+@swizzle]
+		shl		ah,1
+		shl		ah,1
+		shl		ah,1
+		shl		ah,1
+		shr		al,1
+		shr		al,1
+		shr		al,1
+		shr		al,1
+		mov     bx,ax
+		and     bx,0fh
+		mov		al,byte ptr [bx+@swizzle]
+		or		al,ah
+        stosb
         loop    @loopit
 
         pop     ds
@@ -420,6 +443,78 @@ begin
           sl:=addptr(sl,src_slwidth);
           destbank0:=subptr(destbank0,dst_slwidth);
         end;
+      end;
+    end;
+    400:begin
+      {make sure this is a 400x286 pic with 1-bit pixels}
+      if header2^.bitsPerPixel<>1
+        then fatalerr('400x286 bitmap uses '+inttostr(header2^.bitsPerPixel)+'-bit pixels; need 1-bit');
+      if header2^.heightInPixels<>286
+        then fatalerr('400x bitmap has '+inttostr(header2^.heightInPixels)+' lines; need 128');
+      if header2^.rawsize<>14872
+        then fatalerr('Bitmap is too large for KGD; size='+inttostr(header2^.rawsize));
+      sl:=pointer(header2);
+      inc(word(sl),40); {skip second header}
+      move(sl^,lp,4);
+      inc(word(sl),header2^.numColors*4); {skip palette N entries in RGBA format}
+      destbank0:=nextFrame;
+      src_slwidth:=screenbytewidth+2; {XXX}
+      dst_slwidth:=screenbytewidth;
+      destbank0:=addptr(destbank0,(screenbytewidth*screenbyteheight)-dst_slwidth);
+      for w:=0 to screenbyteheight-1 do begin
+        move(sl^,destbank0^,dst_slwidth);
+        sl:=addptr(sl,src_slwidth);
+        destbank0:=subptr(destbank0,dst_slwidth);
+      end;
+      if lp<>0 then asm
+        les     di,nextFrame
+        mov     cx,screenRAMsize
+        shr     cx,1
+        push    ds
+        push    es
+        pop     ds
+        mov     si,di
+
+      @loopit:
+        lodsw
+        xor     ax,$FFFF
+        stosw
+        loop    @loopit
+
+        pop     ds
+      end;
+      if 1<>0 then asm
+        les     di,nextFrame
+        mov     cx,screenRAMsize
+        push    ds
+        push    es
+        pop     ds
+        mov     si,di
+		jmp     @loopit
+	  @swizzle:
+	    db		00h,08h,04h,0ch,02h,0ah,06h,0eh,01h,09h,05h,0dh,03h,0bh,07h,0fh
+
+      @loopit:
+        lodsb
+		mov		bx,ax
+		and		bx,0fh
+		mov		ah,byte ptr [bx+@swizzle]
+		shl		ah,1
+		shl		ah,1
+		shl		ah,1
+		shl		ah,1
+		shr		al,1
+		shr		al,1
+		shr		al,1
+		shr		al,1
+		mov     bx,ax
+		and     bx,0fh
+		mov		al,byte ptr [bx+@swizzle]
+		or		al,ah
+        stosb
+        loop    @loopit
+
+        pop     ds
       end;
     end;
   else
@@ -511,7 +606,7 @@ var
   opcodeBufPos,dataBufPos:pointer;
   bp:^byte;
 
-  procedure commitDelta(pd:pdelta;et:tEncodeTarget);
+  procedure commitDelta(pd:pdelta;et:tEncodeTarget;lp:word);
   {Copy opcodes/data to respective buffers; adjust bandwidth pools appropriately}
   var
     p:pointer;
@@ -527,6 +622,14 @@ var
       move(p^,databufpos^,et.numDataBytes);
       inc(word(databufpos),et.numDataBytes);
       inc(dataBufSize,et.numDataBytes);
+      { XXX special case for odd-sized MOVS and STOS }
+      if (et.numDataBytes > 0) and ((et.numDataBytes mod 2) <> 0) then begin
+        byte(databufpos^):=0;
+        inc(word(databufpos));
+        inc(dataBufSize);
+        inc(et.numDataBytes);
+        inc(et.totalBytes);
+      end;
     end;
     cyclePool:=cyclePool-et.totalCycles;
     bytePool:=bytePool-et.totalBytes;
@@ -574,7 +677,7 @@ begin
     encodeDelta(dtmp,tmpe);
     if (tmpe.totalBytes <= bytePool)
     and (tmpe.totalCycles < cyclePool)
-      then commitDelta(dtmp,tmpe)
+      then commitDelta(dtmp,tmpe,listPos)
       else inc(listPos);
   end;
 
@@ -601,13 +704,14 @@ var
 begin
   blen:=1+(eofs-sofs);
   case blen of
-    1,2:singlestore:=3+1+blen;
-    3,4:singlestore:=3+2+blen;
-    5,6:singlestore:=3+3+blen;
+    1:    singlestore:=6     +2;
+    2,4,6:singlestore:=10*blen;
+    3,5:  singlestore:=10*blen-2;
   else
     singlestore:=$ffff; {we don't encode this form for >6}
   end;
   repstore:=REPMOVSbyteCost+blen;
+  if (blen mod 2) <> 0 then repstore:=repstore+1; { padding byte }
   if singlestore < repstore
     then sliceEncodedSize:=singlestore
     else sliceEncodedSize:=repstore;
@@ -671,7 +775,7 @@ var
         dtmp:=pdelta(deltas^.at(didx));
         {if already a run, or length doesn't qualify for being one, skip it}
         if dtmp^.dtype=run then continue;
-        if dtmp^.blength<minRunLength then continue;
+        if dtmp^.blength<minHiddenRunLength then continue;
         {examine slice to see if there is a viable run inside it}
         bp:=nextframe;
         word(bp):=dtmp^.startofs;
@@ -685,7 +789,7 @@ var
             runendofs:=w;
             runcount:=runendofs-runstartofs+1;
           end else begin
-            if runCount>=minRunLength then begin
+            if runCount>=minHiddenRunLength then begin
               {create delta containing only the run, then create one or two
               deltas with the remaining slice information.  Need to handle
               three cases where run could be hiding: rs, srs, sr}
@@ -697,6 +801,7 @@ var
                 deltas^.insert(dtmp1);
                 deltas^.insert(dtmp2);
                 deltas^.free(dtmp);
+                changed:=true;
               end else if runendofs=dtmp^.endofs {sr} then begin
                 dtmp1:=new(pdelta,init(dtmp^.startofs,runstartofs-1));
                 dtmp2:=new(pdelta,init(runstartofs,dtmp^.endofs));
@@ -704,7 +809,8 @@ var
                 deltas^.insert(dtmp1);
                 deltas^.insert(dtmp2);
                 deltas^.free(dtmp);
-              end else {srs} begin
+                changed:=true;
+              end else if (dtmp^.blength-runCount)>maxCombineDistance {srs} then begin
                 dtmp1:=new(pdelta,init(dtmp^.startofs,runstartofs-1));
                 dtmp2:=new(pdelta,init(runstartofs,runendofs));
                 if dtmp2^.dtype<>run then fatalerr('Run was not entered as run?');
@@ -713,8 +819,8 @@ var
                 deltas^.insert(dtmp2);
                 deltas^.insert(dtmp3);
                 deltas^.free(dtmp);
+                changed:=true;
               end;
-              changed:=true;
               break; {out of this delta}
             end;
             resetRunCounting;
@@ -961,8 +1067,8 @@ begin
   move(dataBuf^,p^,dataBufSize);
   {perform fixup on where data segment is}
   pw:=combinedBuf;
-  inc(word(pw),4);
-  pw^:=opcodeBufSize;
+  inc(word(pw),10); {XXX offset into argument of mov XXX, R3}
+  pw^:=opcodeBufSize-frameHeaderLen;
   {write packet to file (no audio) or output stream (if audio)}
   if not muxing then begin
     assign(outf,fname);
@@ -983,9 +1089,11 @@ begin
   end;
   {before we free up the buffer, we execute the code we just wrote
   to check for correctness and update the screen}
+  {
   asm
     call combinedBuf
   end;
+  }
   freemem(combinedBuf,maxEncBufSize*2);
   {update packet index}
   packetIndex^[numEncodedFrames-1]:=packetSize div secSize; {/512}
@@ -1067,7 +1175,7 @@ begin
         end;
         if value='COMPLETE' then begin
           foundKeyPair:=true;
-          cyclesPerFrame:=8192*REPMOVSWcycleCost;
+          cyclesPerFrame:=screenRAMSize/2*REPMOVSWcycleCost;
           stdout('cycles per frame overridden to '+realtostr(cyclesperframe));
         end;
       end;
@@ -1219,7 +1327,7 @@ begin
             inc(word(bp));
           end;
         end;
-      if cheating then fillchar(nextframe^,8000,0);
+      if cheating then fillchar(nextframe^,8000,0); { XXX must match framebuffer size }
       {determine differences between new frame and previous frame}
       findDeltas;
       {if there were any differences, optimize them}
@@ -1235,7 +1343,7 @@ begin
     {execute what we just encoded to CGA RAM}
     {executeDeltas; actually this is handled by saveDeltas}
     {save resulting frame for next comparison iteration}
-    move(CGARAM^,prevFrame^,screenRAMSize);
+    move(nextframe^,prevFrame^,screenRAMSize);
     {logic error detection:  If we had N deltas before encoding+saving, and
     for some reason still have N deltas afterwards, then the delta list
     is invalid and we must do something about it.
@@ -1265,3 +1373,7 @@ begin
   parseInputScript;
   doneCompiler;
 end.
+
+(*
+vim: sw=2 et
+*)

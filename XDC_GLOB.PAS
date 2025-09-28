@@ -83,11 +83,11 @@ const
   {set our raw, native frames per second for CGA.  From Andrew Jenner:
   "Normal CGA has 228 color-carrier cycles per scanline instead of 227.5,
   and 262 scanlines per field instead of 262.5"}
-  defaultFPS=(60000/1001)*(227.5/228)*(262.5/262);
+  defaultFPS=50; {(60000/1001)*(227.5/228)*(262.5/262);}
   sourceFPS:real=defaultFPS;  {framerate of source material}
   encodeFPS:real=defaultFPS;  {rate we are actually generating frames at}
-  REPMOVSbyteCost=7;          {mov cl; mov di; rep movs}
-  REPSTOSbyteCost=9;          {mov al; mov cl; mov di, rep stos}
+  REPMOVSbyteCost=14;         {XXX mov cl; mov di; rep movs}
+  REPSTOSbyteCost=18;         {XXX mov al; mov cl; mov di, rep stos}
 
   {global constants that can be tweaked by the user that determine the
   type and amount of optimization:}
@@ -107,11 +107,12 @@ const
                               is TRUE, force encode of a full blank/zero-
                               fill frame so that the mode or palette change
                               is not visible to the user on playback}
-  minRunLength:byte=REPSTOSbyteCost;
+  minRunLength:byte=2;	{ not REPSTOSbyteCost; unrolled STOS can be shorter }
                               {min. length for run to be encoded as REP STOS.
                               This value is estimated based on 5 or 6 code
                               bytes (popcx,popax,popdi,repstosw,stosb) and
                               6 value bytes (ax,cx,di) for a total of 12}
+  minHiddenRunLength=REPSTOSbyteCost;
   combineDeltas:boolean=true; {Combine slices to save code space.  Disable
                               for a speed boost during encoding.}
   maxCombineDistance:byte=REPMOVSbyteCost;
@@ -129,15 +130,15 @@ const
   {
   Maximum cycle counts we cannot exceed based on Andrew Jenner's measurements:
   }
-  totalCyclesPerFrame=76*262*4; {total CPU cycles available in 1/60th sec}
+  totalCyclesPerFrame=80000; {total CPU cycles available in 1/60th sec}
   CyclesPerFrame:real=totalCyclesPerFrame / 2;
   {Calibrated for 60Hz output -- we know from experience that sustained 60hz
   playback is not feasible if we exceed this, even with XT-IDE/CF/DMA cards}
 
   screenmode:byte=0;
   screenbytewidth:byte=80;
-  screenbyteheight:byte=200;
-  screenRAMsize:word=16384;   {to account for extra junk between interlaced
+  screenbyteheight:word=250;  {must match bitmap height}
+  screenRAMsize:word=20000;   {to account for extra junk between interlaced
                               banks, although can be overridden if I ever
                               decide to support tweakmodes}
   maxVChunk:longint=8000;     {maximum # of bytes to write to disk as a frame}
